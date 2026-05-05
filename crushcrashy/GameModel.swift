@@ -1,108 +1,57 @@
 import SwiftUI
 
-// MARK: - Types
-
-enum CandyType: Int, CaseIterable, Equatable {
-    case red, orange, green, blue, purple, pink
-
-    var colors: (Color, Color) {
-        switch self {
-        case .red: return (Color(red: 1.0, green: 0.3, blue: 0.35), Color(red: 0.8, green: 0.12, blue: 0.18))
-        case .orange: return (Color(red: 1.0, green: 0.75, blue: 0.2), Color(red: 0.9, green: 0.55, blue: 0.0))
-        case .green: return (Color(red: 0.2, green: 0.9, blue: 0.6), Color(red: 0.0, green: 0.6, blue: 0.4))
-        case .blue: return (Color(red: 0.35, green: 0.6, blue: 1.0), Color(red: 0.15, green: 0.35, blue: 0.85))
-        case .purple: return (Color(red: 0.7, green: 0.45, blue: 1.0), Color(red: 0.45, green: 0.2, blue: 0.8))
-        case .pink: return (Color(red: 1.0, green: 0.5, blue: 0.75), Color(red: 0.85, green: 0.25, blue: 0.55))
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .red: return "heart.fill"
-        case .orange: return "star.fill"
-        case .green: return "leaf.fill"
-        case .blue: return "drop.fill"
-        case .purple: return "diamond.fill"
-        case .pink: return "moon.fill"
-        }
-    }
-
-    static func random() -> CandyType {
-        allCases.randomElement()!
-    }
-}
-
-enum SpecialType: Equatable {
-    case none
-    case stripedH
-    case stripedV
-    case wrapped
-    case colorBomb
-}
-
-struct Candy: Equatable {
-    var type: CandyType
-    var special: SpecialType
-
-    init(_ type: CandyType, special: SpecialType = .none) {
-        self.type = type
-        self.special = special
-    }
-}
-
-struct MatchRun {
-    let indices: [Int]
-    let isHorizontal: Bool
-}
-
-struct LevelConfig {
-    let level: Int
-    let targetScore: Int
-    let maxMoves: Int
-    let star2Score: Int
-    let star3Score: Int
-}
-
-// MARK: - Game Model
-
 @Observable
 class GameModel {
     let size = 8
-
-    var grid: [Candy?] = []
+    var grid: [Cell] = []
     var score = 0
-    var movesLeft = 30
+    var timeRemaining = 60
     var selectedCell: Int? = nil
     var isGameOver = false
     var isBusy = false
-    var message = "블록을 탭하여 매치하세요!"
+    var message = ""
     var level: LevelConfig
     var showResult = false
     var earnedStars = 0
     var comboCount = 0
     var hintCells: (Int, Int)? = nil
+    var destroyingCells: Set<Int> = []
+    var scorePopup: (text: String, position: Int)? = nil
+    var lastGained = 0
+    var totalObstacles = 0
 
     let sound = SoundManager()
     private var hintWork: DispatchWorkItem?
+    private var timer: Timer?
 
-    init() {
-        level = LevelConfig(level: 1, targetScore: 500, maxMoves: 30, star2Score: 800, star3Score: 1200)
+    init(level: Int = 1) {
+        self.level = LevelGenerator.generate(level: level)
         startGame()
     }
 
-    func index(_ row: Int, _ col: Int) -> Int { row * size + col }
-    private func row(_ index: Int) -> Int { index / size }
-    private func col(_ index: Int) -> Int { index % size }
+    func idx(_ r: Int, _ c: Int) -> Int { r * size + c }
+    private func row(_ i: Int) -> Int { i / size }
+    private func col(_ i: Int) -> Int { i % size }
 
-    private func isAdjacent(_ a: Int, _ b: Int) -> Bool {
+    private func isAdj(_ a: Int, _ b: Int) -> Bool {
         abs(row(a) - row(b)) + abs(col(a) - col(b)) == 1
+    }
+
+    private func neighbors(_ i: Int) -> [Int] {
+        let r = row(i), c = col(i)
+        var n: [Int] = []
+        if r > 0 { n.append(idx(r-1, c)) }
+        if r < size-1 { n.append(idx(r+1, c)) }
+        if c > 0 { n.append(idx(r, c-1)) }
+        if c < size-1 { n.append(idx(r, c+1)) }
+        return n
     }
 
     // MARK: - Lifecycle
 
     func startGame() {
         score = 0
-        movesLeft = level.maxMoves
+        timeRemaining = level.timeLimit
         isGameOver = false
         isBusy = false
         selectedCell = nil
@@ -110,51 +59,106 @@ class GameModel {
         earnedStars = 0
         comboCount = 0
         hintCells = nil
-        message = "블록을 탭하여 매치하세요!"
+        destroyingCells = []
+        scorePopup = nil
+        lastGained = 0
+        message = level.objectiveText
         seedGrid()
+        totalObstacles = grid.filter { $0.isClearable }.count
         ensureValidMoves()
-        sound.startBackgroundMusic()
+        startTimer()
         scheduleHint()
     }
 
-    func nextLevel() {
-        let next = level.level + 1
-        let target = 500 + (next - 1) * 200
-        level = LevelConfig(
-            level: next,
-            targetScore: target,
-            maxMoves: max(20, 32 - next),
-            star2Score: Int(Double(target) * 1.6),
-            star3Score: Int(Double(target) * 2.4)
-        )
+    func loadLevel(_ num: Int) {
+        stopTimer()
+        level = LevelGenerator.generate(level: num)
         startGame()
     }
 
-    private func seedGrid() {
-        grid = Array(repeating: nil, count: size * size)
-        for r in 0..<size {
-            for c in 0..<size {
-                var type = CandyType.random()
-                while (c >= 2 && grid[index(r, c - 1)]?.type == type && grid[index(r, c - 2)]?.type == type) ||
-                      (r >= 2 && grid[index(r - 1, c)]?.type == type && grid[index(r - 2, c)]?.type == type) {
-                    type = CandyType.random()
-                }
-                grid[index(r, c)] = Candy(type)
+    private func startTimer() {
+        stopTimer()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, !self.isGameOver else { return }
+            self.timeRemaining -= 1
+            if self.timeRemaining <= 0 {
+                self.timeRemaining = 0
+                self.endGame(won: false)
             }
         }
     }
 
-    private func endGame() {
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    // MARK: - Grid Setup
+
+    private func seedGrid() {
+        grid = Array(repeating: Cell(), count: size * size)
+
+        for (pos, setup) in level.cellSetups {
+            guard pos >= 0 && pos < grid.count else { continue }
+            grid[pos].floor = setup.floor
+            grid[pos].wrapper = setup.wrapper
+            grid[pos].blocker = setup.blocker
+            grid[pos].isStone = setup.isStone
+            grid[pos].bombTimer = setup.bombTimer
+        }
+
+        for i in 0..<grid.count {
+            if grid[i].isBlocked { continue }
+            let r = row(i), c = col(i)
+            var type = CandyType.random()
+            var att = 0
+            while att < 30 {
+                let leftOK = c < 2
+                    || grid[idx(r, c-1)].candy?.type != type
+                    || grid[idx(r, c-2)].candy?.type != type
+                let upOK = r < 2
+                    || grid[idx(r-1, c)].candy?.type != type
+                    || grid[idx(r-2, c)].candy?.type != type
+                if leftOK && upOK { break }
+                type = CandyType.random()
+                att += 1
+            }
+            grid[i].candy = Candy(type: type)
+        }
+    }
+
+    // MARK: - End Game
+
+    private func endGame(won: Bool) {
         isGameOver = true
+        stopTimer()
         hintWork?.cancel()
         hintCells = nil
-        if score >= level.star3Score { earnedStars = 3 }
-        else if score >= level.star2Score { earnedStars = 2 }
-        else if score >= level.targetScore { earnedStars = 1 }
-        else { earnedStars = 0 }
+
+        if won {
+            if timeRemaining >= level.star3Time { earnedStars = 3 }
+            else if timeRemaining >= level.star2Time { earnedStars = 2 }
+            else { earnedStars = 1 }
+            message = "레벨 클리어! ⭐×\(earnedStars)"
+            sound.playWin()
+        } else {
+            earnedStars = 0
+            message = "시간 초과!"
+            sound.playFail()
+        }
         showResult = true
-        message = earnedStars > 0 ? "레벨 클리어!" : "목표 점수에 도달하지 못했어요"
-        if earnedStars > 0 { sound.playWin() } else { sound.playFail() }
+    }
+
+    private func checkWin() {
+        if level.hasObstacles {
+            if !grid.contains(where: { $0.isClearable }) {
+                endGame(won: true)
+            }
+        } else {
+            if score >= level.targetScore {
+                endGame(won: true)
+            }
+        }
     }
 
     // MARK: - Hint
@@ -175,28 +179,39 @@ class GameModel {
     private func findValidMove() -> (Int, Int)? {
         for r in 0..<size {
             for c in 0..<size {
-                let idx = index(r, c)
-                guard grid[idx] != nil else { continue }
-                if grid[idx]?.special == .colorBomb {
-                    if c < size - 1, grid[index(r, c + 1)] != nil { return (idx, index(r, c + 1)) }
-                    if r < size - 1, grid[index(r + 1, c)] != nil { return (idx, index(r + 1, c)) }
-                }
-                if c < size - 1 {
-                    let right = index(r, c + 1)
-                    if grid[right] != nil {
-                        grid.swapAt(idx, right)
-                        let has = !findRawRuns().isEmpty
-                        grid.swapAt(idx, right)
-                        if has { return (idx, right) }
+                let i = idx(r, c)
+                guard grid[i].hasCandy, !grid[i].isLocked else { continue }
+                if grid[i].candy?.special == .colorBomb {
+                    for n in neighbors(i) where grid[n].hasCandy {
+                        return (i, n)
                     }
                 }
-                if r < size - 1 {
-                    let down = index(r + 1, c)
-                    if grid[down] != nil {
-                        grid.swapAt(idx, down)
+            }
+        }
+        for r in 0..<size {
+            for c in 0..<size {
+                let i = idx(r, c)
+                guard grid[i].hasCandy, !grid[i].isLocked else { continue }
+                // Try right
+                if c < size-1 {
+                    let j = idx(r, c+1)
+                    if grid[j].hasCandy && !grid[j].isLocked {
+                        let tmpA = grid[i].candy, tmpB = grid[j].candy
+                        grid[i].candy = tmpB; grid[j].candy = tmpA
                         let has = !findRawRuns().isEmpty
-                        grid.swapAt(idx, down)
-                        if has { return (idx, down) }
+                        grid[i].candy = tmpA; grid[j].candy = tmpB
+                        if has { return (i, j) }
+                    }
+                }
+                // Try down
+                if r < size-1 {
+                    let j = idx(r+1, c)
+                    if grid[j].hasCandy && !grid[j].isLocked {
+                        let tmpA = grid[i].candy, tmpB = grid[j].candy
+                        grid[i].candy = tmpB; grid[j].candy = tmpA
+                        let has = !findRawRuns().isEmpty
+                        grid[i].candy = tmpA; grid[j].candy = tmpB
+                        if has { return (i, j) }
                     }
                 }
             }
@@ -214,42 +229,46 @@ class GameModel {
     }
 
     private func shuffleBoard() {
-        var regularIndices: [Int] = []
-        var regularCandies: [Candy] = []
+        var indices: [Int] = []
+        var candies: [Candy] = []
         for i in grid.indices {
-            if let candy = grid[i], candy.special == .none {
-                regularIndices.append(i)
-                regularCandies.append(candy)
+            if let c = grid[i].candy, c.special == .none, !grid[i].isLocked {
+                indices.append(i)
+                candies.append(c)
             }
         }
-        regularCandies.shuffle()
-        for (i, idx) in regularIndices.enumerated() {
-            grid[idx] = regularCandies[i]
-        }
+        candies.shuffle()
+        for (n, i) in indices.enumerated() { grid[i].candy = candies[n] }
         message = "보드가 섞였습니다!"
     }
 
     // MARK: - Input
 
-    func cellTapped(_ cellIndex: Int) {
-        guard !isGameOver, !isBusy, grid.indices.contains(cellIndex), grid[cellIndex] != nil else { return }
-        hintCells = nil
+    func swapCells(_ a: Int, _ b: Int) {
+        guard !isGameOver, !isBusy else { return }
+        guard grid.indices.contains(a), grid.indices.contains(b) else { return }
+        guard grid[a].hasCandy, grid[b].hasCandy else { return }
+        guard !grid[a].isLocked, !grid[b].isLocked else {
+            message = "잠긴 블록은 움직일 수 없어요!"
+            return
+        }
+        guard isAdj(a, b) else { return }
+        selectedCell = nil
+        trySwap(a, b)
+    }
 
-        if let selected = selectedCell {
-            if selected == cellIndex {
-                selectedCell = nil
-                scheduleHint()
-                return
-            }
-            if isAdjacent(selected, cellIndex) {
-                trySwap(selected, cellIndex)
+    func cellTapped(_ i: Int) {
+        guard !isGameOver, !isBusy, grid.indices.contains(i), grid[i].hasCandy else { return }
+        hintCells = nil
+        if let sel = selectedCell {
+            if sel == i { selectedCell = nil; scheduleHint(); return }
+            if isAdj(sel, i) && !grid[sel].isLocked && !grid[i].isLocked {
+                trySwap(sel, i)
             } else {
-                selectedCell = cellIndex
-                scheduleHint()
+                selectedCell = i; scheduleHint()
             }
         } else {
-            selectedCell = cellIndex
-            scheduleHint()
+            selectedCell = i; scheduleHint()
         }
     }
 
@@ -261,41 +280,34 @@ class GameModel {
         hintWork?.cancel()
         hintCells = nil
 
-        guard let cA = grid[a], let cB = grid[b] else {
-            isBusy = false
-            return
+        guard let cA = grid[a].candy, let cB = grid[b].candy else {
+            isBusy = false; return
         }
 
-        // Both specials → combo
         if cA.special != .none && cB.special != .none {
             selectedCell = nil
-            movesLeft -= 1
             handleSpecialCombo(a, b, cA, cB)
             return
         }
 
-        // One color bomb
         if cA.special == .colorBomb || cB.special == .colorBomb {
             selectedCell = nil
-            movesLeft -= 1
             handleColorBombSwap(a, b)
             return
         }
 
-        // Regular swap
-        grid.swapAt(a, b)
+        let tmpA = grid[a].candy, tmpB = grid[b].candy
+        grid[a].candy = tmpB; grid[b].candy = tmpA
         let runs = findRawRuns()
         if runs.isEmpty {
-            grid.swapAt(a, b)
-            selectedCell = nil
-            isBusy = false
+            grid[a].candy = tmpA; grid[b].candy = tmpB
+            selectedCell = nil; isBusy = false
             message = "매치가 안 돼요!"
             scheduleHint()
             return
         }
 
         selectedCell = nil
-        movesLeft -= 1
         sound.playMatch()
         processMatchesAndCascade(swapPos: b)
     }
@@ -304,82 +316,145 @@ class GameModel {
 
     private func findRawRuns() -> [MatchRun] {
         var runs: [MatchRun] = []
-
         for r in 0..<size {
             var start = 0
             for c in 1...size {
-                let cur = c < size ? grid[index(r, c)]?.type : nil
-                let prev = grid[index(r, c - 1)]?.type
+                let cur = c < size ? grid[idx(r, c)].candy?.type : nil
+                let prev = grid[idx(r, c-1)].candy?.type
                 if cur != nil && cur == prev { continue }
                 if prev != nil && (c - start) >= 3 {
-                    runs.append(MatchRun(indices: (start..<c).map { index(r, $0) }, isHorizontal: true))
+                    runs.append(MatchRun(indices: (start..<c).map { idx(r, $0) }, isHorizontal: true))
                 }
                 start = c
             }
         }
-
         for c in 0..<size {
             var start = 0
             for r in 1...size {
-                let cur = r < size ? grid[index(r, c)]?.type : nil
-                let prev = grid[index(r - 1, c)]?.type
+                let cur = r < size ? grid[idx(r, c)].candy?.type : nil
+                let prev = grid[idx(r-1, c)].candy?.type
                 if cur != nil && cur == prev { continue }
                 if prev != nil && (r - start) >= 3 {
-                    runs.append(MatchRun(indices: (start..<r).map { index($0, c) }, isHorizontal: false))
+                    runs.append(MatchRun(indices: (start..<r).map { idx($0, c) }, isHorizontal: false))
                 }
                 start = r
             }
         }
-
         return runs
     }
 
-    // MARK: - Match Processing + Cascade
+    // MARK: - Process Matches + Cascade
 
     private func processMatchesAndCascade(swapPos: Int? = nil) {
         let runs = findRawRuns()
         if runs.isEmpty {
+            destroyingCells = []
+            scorePopup = nil
             finishCascade()
             return
         }
 
-        var allMatched = Set<Int>()
-        for run in runs { allMatched.formUnion(run.indices) }
+        var matched = Set<Int>()
+        for run in runs { matched.formUnion(run.indices) }
 
         let newSpecials = determineSpecials(runs: runs, swapPos: swapPos)
-        let chainRemoved = activateSpecialsInSet(allMatched)
-        allMatched.formUnion(chainRemoved)
+        let chainRemoved = activateSpecialsInSet(matched)
+        matched.formUnion(chainRemoved)
 
         comboCount += 1
-        let multiplier = min(comboCount, 5)
-        let gained = allMatched.count * 10 * multiplier
+        let mult = min(comboCount, 5)
+        let gained = matched.count * 10 * mult
         score += gained
+        lastGained = gained
 
         if comboCount > 1 {
             message = "x\(comboCount) 콤보! +\(gained)점"
             sound.playCombo()
+        } else {
+            message = "+\(gained)점"
         }
 
-        // Save types before clearing
-        var savedTypes: [Int: CandyType] = [:]
-        for (pos, _) in newSpecials {
-            savedTypes[pos] = grid[pos]?.type
+        // Damage obstacles from this match
+        damageObstacles(matched: matched)
+
+        destroyingCells = matched
+        let popPos = matched.sorted()[matched.count / 2]
+        scorePopup = (text: "+\(gained)", position: popPos)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            self.destroyingCells = []
+            self.scorePopup = nil
+
+            var savedTypes: [Int: CandyType] = [:]
+            for (pos, _) in newSpecials {
+                savedTypes[pos] = self.grid[pos].candy?.type
+            }
+            let specialPositions = Set(newSpecials.map { $0.0 })
+            for i in matched where !specialPositions.contains(i) {
+                self.grid[i].candy = nil
+            }
+            for (pos, sp) in newSpecials {
+                let t = savedTypes[pos] ?? CandyType.random()
+                self.grid[pos].candy = Candy(type: t, special: sp)
+            }
+
+            self.collapseBoard()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.processMatchesAndCascade()
+            }
+        }
+    }
+
+    // MARK: - Obstacle Damage
+
+    private func damageObstacles(matched: Set<Int>) {
+        // Floors on matched cells
+        for i in matched {
+            switch grid[i].floor {
+            case .grass(let hp):
+                grid[i].floor = hp <= 1 ? .none : .grass(hp: hp - 1)
+            case .jelly(let hp):
+                grid[i].floor = hp <= 1 ? .none : .jelly(hp: hp - 1)
+            case .none: break
+            }
+            if grid[i].bombTimer > 0 { grid[i].bombTimer = 0 }
         }
 
-        let specialPositions = Set(newSpecials.map { $0.0 })
-        for idx in allMatched where !specialPositions.contains(idx) {
-            grid[idx] = nil
+        // Adjacent damage
+        var adjacents = Set<Int>()
+        for i in matched {
+            for n in neighbors(i) where !matched.contains(n) {
+                adjacents.insert(n)
+            }
         }
 
-        for (pos, specialType) in newSpecials {
-            let type = savedTypes[pos] ?? CandyType.random()
-            grid[pos] = Candy(type, special: specialType)
-        }
-
-        collapseBoard()
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            self?.processMatchesAndCascade()
+        for i in adjacents {
+            switch grid[i].wrapper {
+            case .ice(let hp):
+                grid[i].wrapper = hp <= 1 ? .none : .ice(hp: hp - 1)
+            case .chain:
+                grid[i].wrapper = .none
+            case .cage(let hp):
+                grid[i].wrapper = hp <= 1 ? .none : .cage(hp: hp - 1)
+            case .vine:
+                grid[i].wrapper = .none
+            case .curtain:
+                grid[i].wrapper = .none
+            case .bubble:
+                grid[i].wrapper = .none
+            case .shield: break
+            case .none: break
+            }
+            switch grid[i].blocker {
+            case .box(let hp):
+                grid[i].blocker = hp <= 1 ? .none : .box(hp: hp - 1)
+            case .honey:
+                grid[i].blocker = .none
+            case .lava:
+                grid[i].blocker = .none
+            case .none: break
+            }
         }
     }
 
@@ -387,42 +462,36 @@ class GameModel {
 
     private func determineSpecials(runs: [MatchRun], swapPos: Int?) -> [(Int, SpecialType)] {
         var specials: [(Int, SpecialType)] = []
-        var usedRuns = Set<Int>()
+        var used = Set<Int>()
 
-        // 1) 5+ in a row → color bomb
         for (ri, run) in runs.enumerated() {
             if run.indices.count >= 5 {
                 let pos = (swapPos != nil && run.indices.contains(swapPos!)) ? swapPos! : run.indices[run.indices.count / 2]
                 specials.append((pos, .colorBomb))
-                usedRuns.insert(ri)
+                used.insert(ri)
             }
         }
 
-        // 2) L/T intersection → wrapped
-        var indexToRuns: [Int: [(runIdx: Int, isH: Bool)]] = [:]
-        for (ri, run) in runs.enumerated() where !usedRuns.contains(ri) {
-            for idx in run.indices {
-                indexToRuns[idx, default: []].append((ri, run.isHorizontal))
-            }
+        var idxToRuns: [Int: [(ri: Int, isH: Bool)]] = [:]
+        for (ri, run) in runs.enumerated() where !used.contains(ri) {
+            for i in run.indices { idxToRuns[i, default: []].append((ri, run.isHorizontal)) }
         }
-        for (idx, refs) in indexToRuns {
+        for (i, refs) in idxToRuns {
             let hasH = refs.contains { $0.isH }
             let hasV = refs.contains { !$0.isH }
             if hasH && hasV {
-                specials.append((idx, .wrapped))
-                for ref in refs { usedRuns.insert(ref.runIdx) }
+                specials.append((i, .wrapped))
+                for ref in refs { used.insert(ref.ri) }
             }
         }
 
-        // 3) 4 in a row → striped
-        for (ri, run) in runs.enumerated() where !usedRuns.contains(ri) {
+        for (ri, run) in runs.enumerated() where !used.contains(ri) {
             if run.indices.count == 4 {
                 let pos = (swapPos != nil && run.indices.contains(swapPos!)) ? swapPos! : run.indices[1]
                 specials.append((pos, run.isHorizontal ? .stripedV : .stripedH))
-                usedRuns.insert(ri)
+                used.insert(ri)
             }
         }
-
         return specials
     }
 
@@ -430,66 +499,61 @@ class GameModel {
 
     private func activateSpecialsInSet(_ matched: Set<Int>) -> Set<Int> {
         var additional = Set<Int>()
-        var toProcess = matched.filter { grid[$0]?.special != .none && grid[$0]?.special != nil }
+        var toProcess = matched.filter { grid[$0].candy?.special != SpecialType.none }
         var processed = Set<Int>()
 
-        while let idx = toProcess.first {
-            toProcess.remove(idx)
-            if processed.contains(idx) { continue }
-            processed.insert(idx)
-            guard let candy = grid[idx] else { continue }
+        while let i = toProcess.first {
+            toProcess.remove(i)
+            if processed.contains(i) { continue }
+            processed.insert(i)
+            guard let candy = grid[i].candy else { continue }
 
-            let affected = cellsAffectedBySpecial(idx, candy.special)
-            additional.formUnion(affected)
+            let affected = cellsAffectedBySpecial(i, candy.special)
+            for ai in affected {
+                if grid[ai].wrapper == .shield {
+                    grid[ai].wrapper = .none
+                    continue
+                }
+                additional.insert(ai)
+            }
 
             for ai in affected where !processed.contains(ai) {
-                if let c = grid[ai], c.special != .none {
-                    toProcess.insert(ai)
-                }
+                if let c = grid[ai].candy, c.special != .none { toProcess.insert(ai) }
             }
         }
-
         return additional
     }
 
-    private func cellsAffectedBySpecial(_ idx: Int, _ special: SpecialType) -> Set<Int> {
-        let r = row(idx), c = col(idx)
+    private func cellsAffectedBySpecial(_ i: Int, _ sp: SpecialType) -> Set<Int> {
+        let r = row(i), c = col(i)
         var affected = Set<Int>()
-
-        switch special {
+        switch sp {
         case .stripedH:
-            for cc in 0..<size { affected.insert(index(r, cc)) }
+            for cc in 0..<size { affected.insert(idx(r, cc)) }
         case .stripedV:
-            for rr in 0..<size { affected.insert(index(rr, c)) }
+            for rr in 0..<size { affected.insert(idx(rr, c)) }
         case .wrapped:
             for dr in -1...1 {
                 for dc in -1...1 {
                     let nr = r + dr, nc = c + dc
-                    if nr >= 0 && nr < size && nc >= 0 && nc < size {
-                        affected.insert(index(nr, nc))
-                    }
+                    if nr >= 0 && nr < size && nc >= 0 && nc < size { affected.insert(idx(nr, nc)) }
                 }
             }
         case .colorBomb:
             if let targetType = CandyType.allCases.filter({ t in
-                grid.contains { $0?.type == t }
+                grid.contains { $0.candy?.type == t }
             }).randomElement() {
-                for i in grid.indices where grid[i]?.type == targetType {
-                    affected.insert(i)
-                }
+                for j in grid.indices where grid[j].candy?.type == targetType { affected.insert(j) }
             }
-        case .none:
-            break
+        case .none: break
         }
-
         return affected
     }
 
-    // MARK: - Special + Special Combos
+    // MARK: - Special Combos
 
     private func handleSpecialCombo(_ a: Int, _ b: Int, _ cA: Candy, _ cB: Candy) {
         var toRemove = Set<Int>([a, b])
-
         let pair = [cA.special, cB.special]
         let hasCB = pair.contains(.colorBomb)
         let hasWrap = pair.contains(.wrapped)
@@ -500,105 +564,133 @@ class GameModel {
         } else if hasCB {
             let bombIdx = cA.special == .colorBomb ? a : b
             let otherIdx = bombIdx == a ? b : a
-            let targetType = grid[otherIdx]?.type ?? CandyType.random()
-            let otherSpecial = grid[otherIdx]?.special ?? .none
-
-            for i in grid.indices where grid[i]?.type == targetType {
-                toRemove.insert(i)
-                if otherSpecial != .none && otherSpecial != .colorBomb {
-                    toRemove.formUnion(cellsAffectedBySpecial(i, otherSpecial))
-                }
-            }
+            let targetType = grid[otherIdx].candy?.type ?? CandyType.random()
+            for i in grid.indices where grid[i].candy?.type == targetType { toRemove.insert(i) }
         } else if hasWrap && hasStripe {
             let r = row(b), c = col(b)
-            for dr in -1...1 {
-                let nr = r + dr
-                if nr >= 0 && nr < size { for cc in 0..<size { toRemove.insert(index(nr, cc)) } }
-            }
-            for dc in -1...1 {
-                let nc = c + dc
-                if nc >= 0 && nc < size { for rr in 0..<size { toRemove.insert(index(rr, nc)) } }
-            }
+            for dr in -1...1 { let nr = r + dr; if nr >= 0 && nr < size { for cc in 0..<size { toRemove.insert(idx(nr, cc)) } } }
+            for dc in -1...1 { let nc = c + dc; if nc >= 0 && nc < size { for rr in 0..<size { toRemove.insert(idx(rr, nc)) } } }
         } else if pair.allSatisfy({ $0 == .wrapped }) {
             let r = row(b), c = col(b)
-            for dr in -2...2 {
-                for dc in -2...2 {
-                    let nr = r + dr, nc = c + dc
-                    if nr >= 0 && nr < size && nc >= 0 && nc < size {
-                        toRemove.insert(index(nr, nc))
-                    }
-                }
-            }
+            for dr in -2...2 { for dc in -2...2 {
+                let nr = r + dr, nc = c + dc
+                if nr >= 0 && nr < size && nc >= 0 && nc < size { toRemove.insert(idx(nr, nc)) }
+            }}
         } else {
             let r = row(b), c = col(b)
-            for cc in 0..<size { toRemove.insert(index(r, cc)) }
-            for rr in 0..<size { toRemove.insert(index(rr, c)) }
+            for cc in 0..<size { toRemove.insert(idx(r, cc)) }
+            for rr in 0..<size { toRemove.insert(idx(rr, c)) }
         }
 
         let chain = activateSpecialsInSet(toRemove)
         toRemove.formUnion(chain)
-        score += toRemove.count * 20
+        let gained = toRemove.count * 20
+        score += gained; lastGained = gained
         sound.playCombo()
-        message = "스페셜 콤보! +\(toRemove.count * 20)점"
+        message = "스페셜 콤보! +\(gained)점"
 
-        for i in toRemove { grid[i] = nil }
-        collapseBoard()
+        damageObstacles(matched: toRemove)
+        destroyingCells = toRemove
+        scorePopup = (text: "+\(gained)", position: b)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            self?.processMatchesAndCascade()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self else { return }
+            self.destroyingCells = []; self.scorePopup = nil
+            for i in toRemove where !self.grid[i].isBlocked { self.grid[i].candy = nil }
+            self.collapseBoard()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.processMatchesAndCascade()
+            }
         }
     }
 
     private func handleColorBombSwap(_ a: Int, _ b: Int) {
-        let bombIdx = grid[a]?.special == .colorBomb ? a : b
+        let bombIdx = grid[a].candy?.special == .colorBomb ? a : b
         let otherIdx = bombIdx == a ? b : a
-        let targetType = grid[otherIdx]?.type ?? CandyType.random()
-
+        let targetType = grid[otherIdx].candy?.type ?? CandyType.random()
         var toRemove = Set<Int>([a, b])
-        for i in grid.indices where grid[i]?.type == targetType {
-            toRemove.insert(i)
-        }
-
+        for i in grid.indices where grid[i].candy?.type == targetType { toRemove.insert(i) }
         let chain = activateSpecialsInSet(toRemove)
         toRemove.formUnion(chain)
-        score += toRemove.count * 15
+        let gained = toRemove.count * 15
+        score += gained; lastGained = gained
         sound.playCombo()
-        message = "컬러 폭탄! +\(toRemove.count * 15)점"
+        message = "컬러 폭탄! +\(gained)점"
 
-        for i in toRemove { grid[i] = nil }
-        collapseBoard()
+        damageObstacles(matched: toRemove)
+        destroyingCells = toRemove
+        scorePopup = (text: "+\(gained)", position: b)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            self?.processMatchesAndCascade()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self else { return }
+            self.destroyingCells = []; self.scorePopup = nil
+            for i in toRemove where !self.grid[i].isBlocked { self.grid[i].candy = nil }
+            self.collapseBoard()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.processMatchesAndCascade()
+            }
         }
     }
 
-    // MARK: - Board Helpers
+    // MARK: - Collapse
 
     private func collapseBoard() {
         for c in 0..<size {
-            var stack: [Candy] = []
-            for r in stride(from: size - 1, through: 0, by: -1) {
-                if let v = grid[index(r, c)] { stack.append(v) }
+            var segments: [[Int]] = []
+            var current: [Int] = []
+            for r in 0..<size {
+                let i = idx(r, c)
+                if grid[i].isStone || grid[i].blocker != .none {
+                    if !current.isEmpty { segments.append(current); current = [] }
+                } else {
+                    current.append(r)
+                }
             }
-            for r in stride(from: size - 1, through: 0, by: -1) {
-                grid[index(r, c)] = stack.isEmpty ? Candy(CandyType.random()) : stack.removeFirst()
+            if !current.isEmpty { segments.append(current) }
+
+            for segment in segments {
+                var candies: [Candy] = []
+                var lockedRows = Set<Int>()
+
+                for r in segment {
+                    let i = idx(r, c)
+                    if grid[i].isLocked && grid[i].candy != nil {
+                        lockedRows.insert(r)
+                    } else if let candy = grid[i].candy {
+                        candies.append(candy)
+                        grid[i].candy = nil
+                    }
+                }
+
+                var ci = 0
+                for r in segment.reversed() {
+                    let i = idx(r, c)
+                    if lockedRows.contains(r) { continue }
+                    if grid[i].candy != nil { continue }
+                    if ci < candies.count {
+                        grid[i].candy = candies[ci]; ci += 1
+                    } else {
+                        grid[i].candy = Candy(type: CandyType.random())
+                    }
+                }
             }
         }
     }
 
+    // MARK: - Finish Cascade
+
     private func finishCascade() {
         isBusy = false
-        if movesLeft <= 0 {
-            endGame()
-        } else {
-            if findValidMove() == nil {
-                shuffleBoard()
-                ensureValidMoves()
-            }
-            let progress = Double(score) / Double(level.targetScore)
-            message = progress >= 1.0 ? "목표 달성! 계속 점수를 올려보세요!" : "남은 이동: \(movesLeft)회"
-            scheduleHint()
+        checkWin()
+        if isGameOver { return }
+        if findValidMove() == nil {
+            shuffleBoard()
+            ensureValidMoves()
         }
+        let remaining = grid.filter { $0.isClearable }.count
+        if level.hasObstacles && remaining > 0 {
+            message = "장애물 \(totalObstacles - remaining)/\(totalObstacles) 제거"
+        }
+        scheduleHint()
     }
 }

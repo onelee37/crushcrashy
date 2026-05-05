@@ -1,10 +1,3 @@
-//
-//  crushcrashyApp.swift
-//  crushcrashy
-//
-//  Created by One Jea Lee on 5/4/26.
-//
-
 import SwiftUI
 
 @main

@@ -6,13 +6,39 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		30C5B2F52FA99F5800A30F00 /* LevelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C5B2F42FA99F5800A30F00 /* LevelMapView.swift */; };
+		30C5B2F72FA99F5A00A30F00 /* LevelCompleteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C5B2F62FA99F5A00A30F00 /* LevelCompleteView.swift */; };
+		30C5B2FB2FAA16EA00A30F00 /* GameTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C5B2FA2FAA16EA00A30F00 /* GameTypes.swift */; };
+		30C5B2FD2FAA16EB00A30F00 /* LevelGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C5B2FC2FAA16EB00A30F00 /* LevelGenerator.swift */; };
+		30C5B2FF2FAA179500A30F00 /* GameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30C5B2FE2FAA179500A30F00 /* GameView.swift */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		30C5B2CD2FA8D9FD00A30F00 /* crushcrashy.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = crushcrashy.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		30C5B2F42FA99F5800A30F00 /* LevelMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelMapView.swift; sourceTree = "<group>"; };
+		30C5B2F62FA99F5A00A30F00 /* LevelCompleteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelCompleteView.swift; sourceTree = "<group>"; };
+		30C5B2FA2FAA16EA00A30F00 /* GameTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameTypes.swift; sourceTree = "<group>"; };
+		30C5B2FC2FAA16EB00A30F00 /* LevelGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelGenerator.swift; sourceTree = "<group>"; };
+		30C5B2FE2FAA179500A30F00 /* GameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		30C5B2F12FA9941D00A30F00 /* Exceptions for "crushcrashy" folder in "crushcrashy" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 30C5B2CC2FA8D9FD00A30F00 /* crushcrashy */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		30C5B2CF2FA8D9FD00A30F00 /* crushcrashy */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				30C5B2F12FA9941D00A30F00 /* Exceptions for "crushcrashy" folder in "crushcrashy" target */,
+			);
 			path = crushcrashy;
 			sourceTree = "<group>";
 		};
@@ -34,6 +60,11 @@
 			children = (
 				30C5B2CF2FA8D9FD00A30F00 /* crushcrashy */,
 				30C5B2CE2FA8D9FD00A30F00 /* Products */,
+				30C5B2F42FA99F5800A30F00 /* LevelMapView.swift */,
+				30C5B2F62FA99F5A00A30F00 /* LevelCompleteView.swift */,
+				30C5B2FA2FAA16EA00A30F00 /* GameTypes.swift */,
+				30C5B2FC2FAA16EB00A30F00 /* LevelGenerator.swift */,
+				30C5B2FE2FAA179500A30F00 /* GameView.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -119,6 +150,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				30C5B2FD2FAA16EB00A30F00 /* LevelGenerator.swift in Sources */,
+				30C5B2FB2FAA16EA00A30F00 /* GameTypes.swift in Sources */,
+				30C5B2FF2FAA179500A30F00 /* GameView.swift in Sources */,
+				30C5B2F52FA99F5800A30F00 /* LevelMapView.swift in Sources */,
+				30C5B2F72FA99F5A00A30F00 /* LevelCompleteView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -254,6 +290,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = crushcrashy/Info.plist;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -298,6 +335,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = crushcrashy/Info.plist;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
